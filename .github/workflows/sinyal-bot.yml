@@ -1,0 +1,57 @@
+name: kripto-sinyal-bot
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # her 5 dakikada bir (GitHub yoğunken birkaç dk gecikebilir)
+  workflow_dispatch:         # Actions sekmesinden elle de çalıştırılabilir
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kripto-sinyal-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Bot durumu (açık pozisyonlar, istatistikler) çalıştırmalar arasında saklanır
+      - name: Durumu geri yükle
+        uses: actions/cache/restore@v4
+        with:
+          path: state.json
+          key: bot-state-${{ github.run_id }}
+          restore-keys: bot-state-
+
+      - name: Botu çalıştır
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python bot.py --once
+
+      - name: Durumu kaydet
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state.json
+          key: bot-state-${{ github.run_id }}
+
+      # Yeni sinyal varsa sinyaller.csv depoya yazılır (GitHub'dan görebilir, Sheets'e alabilirsin)
+      - name: Sinyal kaydını depoya yaz
+        run: |
+          git config user.name "sinyal-bot"
+          git config user.email "sinyal-bot@users.noreply.github.com"
+          git add sinyaller.csv 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -m "yeni sinyaller"
+            git pull --rebase
+            git push
+          fi
